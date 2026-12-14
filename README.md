@@ -172,6 +172,15 @@ toolchain to compile one. On the development machine (Windows, Node 24) the preb
 `better-sqlite3` binary loaded and the SQLite suite ran. The fallback exists so the server still
 boots everywhere.
 
+### Client-side persistence
+
+The browser keeps its own copy of each room in IndexedDB (`y-indexeddb`, one database per
+room, `canvas-collab:room:<roomId>`), so edits made offline survive closing the tab, not just a
+dropped connection. On the next visit the stored updates and the server's state both arrive as
+CRDT updates and merge in either order, so nothing waits on the local load before connecting.
+Restored changes are applied under the persistence provider's origin, not the local user's, so
+they never land on the undo stack.
+
 ## Server operational concerns
 
 - **Auth:** HS256 JWTs (`jose`) carry `sub`, `name`, `room` (or `*`) and `role`
@@ -227,8 +236,11 @@ per-room fan-out with read-only "viewer" replicas, and add per-connection rate l
 - **Sticky text is last-writer-wins.** Note text is a plain string field, so two people typing
   in the _same_ note at the same moment overwrite each other. Switching to `Y.Text` plus a
   text-binding editor is the fix; it was left out to keep the editor simple.
-- **No client-side persistence.** Offline edits survive a dropped connection but not a closed
-  tab. Adding `y-indexeddb` would close that gap.
+- **The local copy is per browser profile and is not encrypted.** Each room is mirrored to
+  IndexedDB, so anyone using the same profile can read boards opened there. Nothing removes it
+  on leaving a room yet; `persistLocally(...).clear()` exists but there is no button for it.
+  If IndexedDB is missing, the board runs without a local copy. If it is present but fails to
+  open, `y-indexeddb` logs an unhandled rejection; the board keeps working from the network.
 - **Rendering is SVG with full-list diffing.** That is fine for hundreds of shapes. Thousands
   would need viewport culling or a canvas/WebGL renderer, plus incremental snapshot updates from
   `event.keysChanged` instead of re-reading the map.
@@ -283,7 +295,9 @@ Before the first E2E run, install a browser with `npx playwright install chromiu
 - **web:** React Testing Library against a real `Y.Doc` with no network. Covers creating and
   editing notes, remote shapes appearing, drag-to-move, marquee selection, keyboard delete plus
   undo that leaves remote work alone, shortcuts, remote cursors and avatars from awareness, plus
-  pure geometry tests.
+  pure geometry tests. Local persistence runs against `fake-indexeddb`: a board survives being
+  closed and reopened, rooms stay separate, restored edits are not undoable, and the board
+  still works without IndexedDB.
 - **e2e:** two isolated browser contexts on one room see each other's presence, notes, moves,
   cursors and deletes; a late joiner receives the existing board.
 
